@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+audio_cache/_mp4_build/
+*.pcm
+*.wav
+.DS_Store
+Thumbs.db

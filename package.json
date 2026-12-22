@@ -1,0 +1,10 @@
+{
+  "name": "toan-tuong-tac-vn",
+  "version": "1.0.0",
+  "description": "Nền tảng web học Toán đại học tương tác bằng tiếng Việt (Kho Nền tảng, Toán cao cấp 1, Toán cao cấp 2, Giải tích) kèm Trình phát Video Bảng Phấn từng bước",
+  "private": true,
+  "scripts": {
+    "validate": "python scripts/validate_curriculum.py",
+    "serve": "python -m http.server 8080"
+  }
+}

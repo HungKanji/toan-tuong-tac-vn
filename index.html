@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="chalkboard">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Toán Đại Học Tương Tác — Từ Mất Gốc Đến Toán Cao Cấp 1, 2 &amp; Giải Tích</title>
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="./src/styles/main.css?v=4" />
+</head>
+<body>
+  <div id="root"></div>
+
+  <!-- 1. Thư viện Toán học KaTeX & React 18 (100% Offline Local Bundle) -->
+  <script src="./vendor/katex/katex.min.js"></script>
+  <script src="./vendor/react/react.production.min.js"></script>
+  <script src="./vendor/react/react-dom.production.min.js"></script>
+
+  <!-- 2. Kho Chỉ Mục Chuẩn Hóa & Danh Mục 4 Học Phần / 29 Chương -->
+  <script src="./src/schema/registry.js"></script>
+  <script src="./src/data/courses-chapters.js"></script>
+
+  <!-- 3. KHO CÔNG THỨC NỀN TẢNG / GỐC RỄ (CẤP 2 – CẤP 3) -->
+  <script src="./src/data/prerequisites/ch01-arithmetic.js"></script>
+  <script src="./src/data/prerequisites/ch02-identities.js"></script>
+  <script src="./src/data/prerequisites/ch03-powers-logs.js"></script>
+  <script src="./src/data/prerequisites/ch04-trigonometry.js"></script>
+  <script src="./src/data/prerequisites/ch05-equations-poly.js"></script>
+  <script src="./src/data/prerequisites/ch06-basic-calc.js"></script>
+  <script src="./src/data/prerequisites/ch07-sequences-limits.js"></script>
+
+  <!-- 4. TOÁN CAO CẤP 1 (ĐẠI SỐ TUYẾN TÍNH & CƠ SỞ) -->
+  <script src="./src/data/tcc1/ch01-sets-complex-maps.js"></script>
+  <script src="./src/data/tcc1/ch02-matrices-determinants.js"></script>
+  <script src="./src/data/tcc1/ch03-linear-systems.js"></script>
+  <script src="./src/data/tcc1/ch04-vector-spaces.js"></script>
+  <script src="./src/data/tcc1/ch05-euclidean-spaces.js"></script>
+  <script src="./src/data/tcc1/ch06-linear-maps.js"></script>
+  <script src="./src/data/tcc1/ch07-eigen-diagonalization.js"></script>
+  <script src="./src/data/tcc1/ch08-quadratic-forms.js"></script>
+
+  <!-- 5. TOÁN CAO CẤP 2 (HÀM NHIỀU BIẾN, TÍCH PHÂN BỘI – ĐƯỜNG – MẶT, CHUỖI & PTVP) -->
+  <script src="./src/data/tcc2/ch01-multivariable-limits.js"></script>
+  <script src="./src/data/tcc2/ch02-partial-derivatives.js"></script>
+  <script src="./src/data/tcc2/ch03-multivariable-extrema.js"></script>
+  <script src="./src/data/tcc2/ch04-multiple-integrals.js"></script>
+  <script src="./src/data/tcc2/ch05-line-surface-integrals.js"></script>
+  <script src="./src/data/tcc2/ch06-series.js"></script>
+  <script src="./src/data/tcc2/ch07-ode-laplace.js"></script>
+
+  <!-- 6. GIẢI TÍCH 1 (TỪ GIỚI HẠN, ĐẠO HÀM CẤP CAO ĐẾN NGUYÊN HÀM & TÍCH PHÂN SUY RỘNG) -->
+  <script src="./src/data/calc1/ch01-functions-limits.js"></script>
+  <script src="./src/data/calc1/ch02-continuity.js"></script>
+  <script src="./src/data/calc1/ch03-derivatives-differentials.js"></script>
+  <script src="./src/data/calc1/ch04-derivative-applications.js"></script>
+  <script src="./src/data/calc1/ch05-indefinite-integrals.js"></script>
+  <script src="./src/data/calc1/ch06-definite-improper-integrals.js"></script>
+  <script src="./src/data/calc1/ch07-integral-applications.js"></script>
+
+  <!-- 6B. DỮ LIỆU 4 TẬP VIDEO MP4 THỰC CHIẾN KÈM GIỌNG GIẢNG -->
+  <script src="./src/data/mp4-lectures.js?v=5"></script>
+
+  <!-- 7. ENGINE ĐỒ HỌA VIDEO MINH HỌA 60FPS, BẢNG PHẤN, GIỌNG ĐỌC TIẾNG VIỆT & XUẤT VIDEO .WEBM -->
+  <script src="./src/engine/math-renderer.js?v=5"></script>
+  <script src="./src/engine/math-visualizer.js?v=5"></script>
+  <script src="./src/engine/speech-narrator.js?v=5"></script>
+  <script src="./src/engine/video-exporter.js?v=5"></script>
+  <script src="./src/engine/ChalkboardPlayer.js?v=5"></script>
+
+  <!-- 8. GIAO DIỆN TƯƠNG TÁC & KHỞI CHẠY REACT 18 -->
+  <script src="./src/components/MP4LectureDrawer.js?v=5"></script>
+  <script src="./src/components/FormulaTraceDrawer.js?v=5"></script>
+  <script src="./src/components/SidebarTree.js?v=5"></script>
+  <script src="./src/components/UniversalSearchModal.js?v=5"></script>
+  <script src="./src/components/KnowledgeGraphView.js?v=5"></script>
+  <script src="./src/components/PracticeQuizPanel.js?v=5"></script>
+  <script src="./src/components/CheatSheetView.js?v=5"></script>
+  <script src="./src/components/App.js?v=5"></script>
+  <script>
+    (function () {
+      window.MathRegistry.buildIndex();
+      var rootEl = document.getElementById('root');
+      var root = window.ReactDOM.createRoot(rootEl);
+      root.render(window.React.createElement(window.MathApp));
+    })();
+  </script>
+</body>
+</html>
