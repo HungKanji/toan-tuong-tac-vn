@@ -165,14 +165,9 @@ class MathStudioHandler(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-class ThreadedTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-    allow_reuse_address = True
-    daemon_threads = True
-
-
 def main():
     port = int(os.environ.get('PORT', '8765'))
-    with ThreadedTCPServer(('0.0.0.0', port), MathStudioHandler) as httpd:
+    with http.server.ThreadingHTTPServer(('', port), MathStudioHandler) as httpd:
         print(f"Math Studio Server (Neural Vietnamese TTS enabled) running at http://localhost:{port}")
         httpd.serve_forever()
 
