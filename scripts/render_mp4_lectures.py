@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
-Bộ dựng 4 Tập Video Minh Họa Thực Chiến HD 1280x720 (.mp4) KÈM GIỌNG GIẢNG TIẾNG VIỆT (vi-VN-NamMinhNeural)
-Mỗi video giải chi tiết từng bước trong đáp án (có đồ họa toán học động bên trái, công thức tô 5 mã màu
-bên phải, danh sách tiến trình [XONG]/[ĐANG GIẢI], phụ đề dưới đáy và giọng thầy Nam Minh giải thích từng bước).
-Xuất ra `videos/*.mp4` + `src/data/mp4-lectures.js` (kèm mốc thời gian từng bước để tua 1-click trên web & GitHub Pages!).
+r"""
+Bộ dựng 4 Tập Video Minh Họa Thực Chiến HD 1280x720 (.webm VP8 + Opus) KÈM GIỌNG GIẢNG TIẾNG VIỆT
+ĐẶC BIỆT: Kết xuất 100% CÔNG THỨC TOÁN THẬT BẰNG KATEX + HEADLESS CHROME (phân số 2 tầng, dấu căn,
+ma trận, tích phân, chữ L hoa Laplace và 5 mã màu đồng bộ y hệt sách giáo khoa & giao diện web,
+TUYỆT ĐỐI KHÔNG dùng chữ thô hay lỗi ký hiệu kiểu \le ft)!
 """
 
 import asyncio
@@ -14,8 +14,9 @@ import os
 import re
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
 import wave
-import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 import edge_tts
@@ -26,8 +27,17 @@ from validate_curriculum import JSDataParser
 
 VIDEOS_DIR = os.path.join(ROOT_DIR, 'videos')
 TMP_DIR = os.path.join(ROOT_DIR, 'audio_cache', '_mp4_build')
+CARDS_DIR = os.path.join(TMP_DIR, 'katex_cards')
 os.makedirs(VIDEOS_DIR, exist_ok=True)
-os.makedirs(TMP_DIR, exist_ok=True)
+os.makedirs(CARDS_DIR, exist_ok=True)
+
+CHROME_Candidates = [
+    r'C:\Program Files\Google\Chrome\Application\chrome.exe',
+    r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe',
+]
+CHROME_EXE = next((p for p in CHROME_Candidates if os.path.exists(p)), None)
+if not CHROME_EXE:
+    raise RuntimeError('Không tìm thấy Chrome/Edge để kết xuất KaTeX thật!')
 
 W, H = 1280, 720
 FPS = 24
@@ -36,15 +46,12 @@ VOICE = 'vi-VN-NamMinhNeural'
 
 FONT_DIR = r'C:\Windows\Fonts'
 F_BRAND = ImageFont.truetype(os.path.join(FONT_DIR, 'segoeuib.ttf'), 16)
-F_TITLE = ImageFont.truetype(os.path.join(FONT_DIR, 'segoeuib.ttf'), 23)
+F_TITLE = ImageFont.truetype(os.path.join(FONT_DIR, 'segoeuib.ttf'), 22)
 F_KICKER = ImageFont.truetype(os.path.join(FONT_DIR, 'segoeuib.ttf'), 14)
-F_REG = ImageFont.truetype(os.path.join(FONT_DIR, 'segoeui.ttf'), 15)
 F_SEMI = ImageFont.truetype(os.path.join(FONT_DIR, 'seguisb.ttf'), 14)
 F_SUB = ImageFont.truetype(os.path.join(FONT_DIR, 'seguisb.ttf'), 19)
-F_MATH = ImageFont.truetype(os.path.join(FONT_DIR, 'cambriab.ttf'), 21)
 F_MATH_SM = ImageFont.truetype(os.path.join(FONT_DIR, 'cambriab.ttf'), 15)
 
-# 4 Tập Video Minh Họa tiêu biểu cho 4 Học phần
 EPISODES = [
     {
         'id': 'prereq',
@@ -88,22 +95,12 @@ EPISODES = [
     },
 ]
 
-HL_PALETTE = {
-    'normal': None,
-    'transform': ((251, 191, 36), (62, 43, 14), False),
-    'result':    ((52, 211, 153), (14, 56, 43), False),
-    'applied':   ((56, 189, 248), (15, 48, 74), False),
-    'cancel':    ((248, 113, 113), (66, 22, 26), True),
-    'move':      ((192, 132, 252), (52, 26, 74), False),
-}
-
 
 def make_backdrop():
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     dist = np.sqrt((xx - 290.0) ** 2 + (yy - 320.0) ** 2)
     glow = np.clip(1.0 - dist / 460.0, 0.0, 1.0) ** 1.7
     bg = np.zeros((H, W, 3), dtype=np.uint8)
-    # RGB studio dark
     bg[:, :, 0] = np.clip(11 + glow * 16, 0, 255).astype(np.uint8)
     bg[:, :, 1] = np.clip(16 + glow * 30, 0, 255).astype(np.uint8)
     bg[:, :, 2] = np.clip(27 + glow * 54, 0, 255).astype(np.uint8)
@@ -113,115 +110,146 @@ def make_backdrop():
 BACKDROP_RGB = make_backdrop()
 
 
-def prettify_latex(tex: str) -> str:
-    if not tex:
-        return ''
-    s = str(tex)
-    prev = ''
-    while s != prev:
-        prev = s
-        s = re.sub(r'\\hl[TRACM]\{([^{}]*)\}', r'\1', s)
+def render_katex_cards_via_chrome(loaded_eps):
+    """
+    Dùng chính bộ KaTeX local + Headless Chrome kết xuất TOÀN BỘ thẻ Đề bài (692x46)
+    và thẻ Bước giải (692x204) ra ảnh PNG sắc nét 100% (phân số, căn, ma trận, 5 mã màu thật!).
+    """
+    katex_css = 'file:///' + os.path.join(ROOT_DIR, 'vendor', 'katex', 'katex.min.css').replace(os.sep, '/')
+    katex_js = 'file:///' + os.path.join(ROOT_DIR, 'vendor', 'katex', 'katex.min.js').replace(os.sep, '/')
+    renderer_js = 'file:///' + os.path.join(ROOT_DIR, 'src', 'engine', 'math-renderer.js').replace(os.sep, '/')
 
-    s = re.sub(
-        r'\\begin\{[pbvV]?matrix\}([\s\S]*?)\\end\{[pbvV]?matrix\}',
-        lambda m: '[ ' + ' ; '.join('  '.join(c.strip() for c in r.split('&')) for r in m.group(1).split('\\\\')) + ' ]',
-        s,
-    )
-    s = re.sub(
-        r'\\begin\{cases\}([\s\S]*?)\\end\{cases\}',
-        lambda m: '{ ' + ' | '.join(r.replace('&', ' ').strip() for r in m.group(1).split('\\\\')) + ' }',
-        s,
-    )
-    for _ in range(3):
-        s = re.sub(r'\\(?:d|t)?frac\{([^{}]*)\}\{([^{}]*)\}', r'(\1)/(\2)', s)
-        s = re.sub(r'\\sqrt\[([^{}\]]*)\]\{([^{}]*)\}', r'√[\1](\2)', s)
-        s = re.sub(r'\\sqrt\{([^{}]*)\}', r'√(\1)', s)
-        for cmd in ('text', 'operatorname', 'mathbb', 'mathcal', 'big', 'Big', 'left', 'right'):
-            s = re.sub(rf'\\{cmd}\{{([^{{}}]*)\}}', r'\1', s)
+    prob_cards = {}
+    step_cards = {}
 
-    repls = [
-        ('\\infty', '∞'), ('\\pm', '±'), ('\\mp', '∓'), ('\\cdot', '·'), ('\\times', '×'),
-        ('\\neq', '≠'), ('\\ne', '≠'), ('\\leq', '≤'), ('\\le', '≤'), ('\\geq', '≥'), ('\\ge', '≥'),
-        ('\\iff', '⇔'), ('\\Leftrightarrow', '⇔'), ('\\Rightarrow', '⇒'), ('\\implies', '⇒'),
-        ('\\to', '→'), ('\\rightarrow', '→'), ('\\mapsto', '↦'), ('\\in', '∈'),
-        ('\\int', '∫'), ('\\sum', '∑'), ('\\partial', '∂'), ('\\nabla', '∇'),
-        ('\\alpha', 'α'), ('\\beta', 'β'), ('\\gamma', 'γ'), ('\\Delta', 'Δ'),
-        ('\\lambda', 'λ'), ('\\mu', 'μ'), ('\\pi', 'π'), ('\\varphi', 'φ'), ('\\omega', 'ω'),
-        ('\\ln', 'ln'), ('\\log', 'log'), ('\\sin', 'sin'), ('\\cos', 'cos'), ('\\tan', 'tan'),
-        ('\\lim', 'lim'), ('\\det', 'det'), ('\\left', ''), ('\\right', ''),
-        ('\\big', ''), ('\\Big', ''), ('\\,', ' '), ('\\;', ' '), ('\\quad', '  '), ('\\qquad', '  '),
-    ]
-    for k, v in repls:
-        s = s.replace(k, v)
+    for ep, formula, example, steps, _ in loaded_eps:
+        # 1. Problem Header Banner (692 x 48)
+        prob_png = os.path.join(CARDS_DIR, f"{ep['id']}_prob.png")
+        prob_html = os.path.join(CARDS_DIR, f"{ep['id']}_prob.html")
+        prob_payload = json.dumps({'problemLatex': example['problemLatex']}, ensure_ascii=False)
+        html_p = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="{katex_css}">
+<style>
+  * {{ box-sizing: border-box; }}
+  html, body {{ margin:0; padding:0; width:692px; height:52px; overflow:hidden; background:#0d1424; color:#f8fafc; font-family:"Segoe UI",system-ui,sans-serif; }}
+  .bar {{ width:692px; height:52px; border-radius:10px; border:1px solid #263654; background:#10192d; display:flex; align-items:center; gap:10px; padding:0 14px; overflow:hidden; }}
+  .tag {{ background:#10b981; color:#041e15; font-weight:800; font-size:11px; padding:3px 8px; border-radius:5px; white-space:nowrap; }}
+  #m {{ font-size:15.5px; white-space:nowrap; }}
+  .katex-display {{ margin:0 !important; }}
+</style></head>
+<body>
+  <div class="bar"><span class="tag">ĐỀ BÀI</span><div id="m"></div></div>
+  <script src="{katex_js}"></script>
+  <script src="{renderer_js}"></script>
+  <script>
+    const d = {prob_payload};
+    const el = document.getElementById('m');
+    el.innerHTML = window.MathRenderer.renderLatexToHtml(d.problemLatex, false);
+    const w = el.scrollWidth;
+    if (w > 590) {{ el.style.transform = 'scale(' + (590 / w).toFixed(3) + ')'; el.style.transformOrigin = 'left center'; }}
+  </script>
+</body></html>"""
+        with open(prob_html, 'w', encoding='utf-8') as f:
+            f.write(html_p)
+        subprocess.run([
+            CHROME_EXE, '--headless=new', '--disable-gpu', '--hide-scrollbars',
+            '--force-device-scale-factor=1', '--window-size=692,52',
+            f'--screenshot={prob_png}', 'file:///' + prob_html.replace(os.sep, '/')
+        ], check=True)
+        prob_cards[ep['id']] = Image.open(prob_png).convert('RGB').crop((0, 0, 692, 52))
 
-    sup_map = {'0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', 'n': 'ⁿ', '-': '⁻', '+': '⁺'}
-    s = re.sub(r'\^\{([0-9n+-]+)\}', lambda m: ''.join(sup_map.get(c, c) for c in m.group(1)), s)
-    s = re.sub(r'\^([0-9n])', lambda m: sup_map.get(m.group(1), '^' + m.group(1)), s)
-    s = re.sub(r'\{([^{}]*)\}', r'\1', s)
-    s = re.sub(r'\s+', ' ', s).strip()
-    return s
+        # 2. Each Step Card: render BOTH base card (without equation) & full card (with KaTeX equation)
+        # so left-to-right chalk writing wipe reveals the exact real KaTeX equation smoothly!
+        for s_idx, st in enumerate(steps):
+            step_data = json.dumps({
+                'kicker': f"BƯỚC {st['stepIndex']}/{len(steps)}: {str(st.get('actionTag') or st['title']).upper()}",
+                'transition': st.get('transitionLabel', '') if s_idx > 0 else '',
+                'latex': st['latex'],
+                'explanation': st['explanation'],
+            }, ensure_ascii=False)
+
+            for variant in ('empty', 'full'):
+                hide_eq_css = 'visibility:hidden;' if variant == 'empty' else ''
+                out_png = os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_{variant}.png")
+                out_html = os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_{variant}.html")
+                html_s = f"""<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="{katex_css}">
+<style>
+  * {{ box-sizing: border-box; }}
+  html, body {{ margin:0; padding:0; width:692px; height:206px; overflow:hidden; background:#0d1424; color:#f8fafc; font-family:"Segoe UI",system-ui,sans-serif; }}
+  .card {{ width:692px; height:206px; border-radius:12px; background:#121c30; border:2px solid #3b82f6; padding:11px 16px; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }}
+  .kicker {{ font-size:12px; font-weight:800; color:#38bdf8; letter-spacing:0.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+  .trans {{ font-size:12px; font-weight:700; color:#fbbf24; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+  .eq-wrap {{ flex:1; display:flex; align-items:center; justify-content:flex-start; overflow:hidden; padding:2px 0; {hide_eq_css} }}
+  #eq {{ display:inline-block; font-size:17px; }}
+  .katex-display {{ margin:0 !important; text-align:left !important; }}
+  .katex-display > .katex {{ text-align:left !important; }}
+  .exp {{ font-size:13px; color:#cbd5e1; line-height:1.42; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }}
+  .exp strong {{ color:#ffffff; }}
+  .hl-transform {{ color:#fbbf24 !important; background:rgba(245,158,11,0.18); border-bottom:2px dashed #f59e0b; border-radius:5px; padding:1px 4px; }}
+  .hl-result {{ color:#34d399 !important; background:rgba(16,185,129,0.18); border-bottom:2px solid #10b981; border-radius:5px; padding:1px 4px; }}
+  .hl-applied {{ color:#38bdf8 !important; background:rgba(56,189,248,0.18); border-radius:5px; padding:1px 4px; }}
+  .hl-cancel {{ position:relative; display:inline-block; color:#f87171 !important; background:rgba(239,68,68,0.15); border-radius:5px; padding:0 4px; text-decoration:line-through; text-decoration-color:#ef4444; text-decoration-thickness:2.4px; }}
+  .hl-move {{ color:#c084fc !important; background:rgba(192,132,252,0.18); border-bottom:2px dotted #c084fc; border-radius:5px; padding:1px 4px; }}
+</style></head>
+<body>
+  <div class="card">
+    <div>
+      <div class="kicker" id="kk"></div>
+      <div class="trans" id="tr"></div>
+    </div>
+    <div class="eq-wrap"><div id="eq"></div></div>
+    <div class="exp" id="ex"></div>
+  </div>
+  <script src="{katex_js}"></script>
+  <script src="{renderer_js}"></script>
+  <script>
+    const d = {step_data};
+    document.getElementById('kk').textContent = d.kicker;
+    const trEl = document.getElementById('tr');
+    if (d.transition) {{
+      trEl.innerHTML = '-&gt; ' + window.MathRenderer.renderMixedTextToHtml(d.transition);
+    }} else {{
+      trEl.style.display = 'none';
+    }}
+    const eqEl = document.getElementById('eq');
+    eqEl.innerHTML = window.MathRenderer.renderLatexToHtml(d.latex, true);
+    requestAnimationFrame(function() {{
+      const inner = eqEl.querySelector('.katex') || eqEl;
+      const maxW = 648;
+      const maxH = 92;
+      const sw = Math.max(eqEl.scrollWidth, inner.scrollWidth, Math.ceil(inner.getBoundingClientRect().width));
+      const sh = Math.max(eqEl.scrollHeight, inner.scrollHeight, Math.ceil(inner.getBoundingClientRect().height));
+      let sc = 1;
+      if (sw > maxW) sc = Math.min(sc, maxW / sw);
+      if (sh > maxH) sc = Math.min(sc, maxH / sh);
+      if (sc < 0.995) {{
+        eqEl.style.transform = 'scale(' + sc.toFixed(3) + ')';
+        eqEl.style.transformOrigin = 'left center';
+      }}
+    }});
+    document.getElementById('ex').innerHTML = window.MathRenderer.renderMixedTextToHtml(d.explanation);
+  </script>
+</body></html>"""
+                with open(out_html, 'w', encoding='utf-8') as f:
+                    f.write(html_s)
+                subprocess.run([
+                    CHROME_EXE, '--headless=new', '--disable-gpu', '--hide-scrollbars',
+                    '--force-device-scale-factor=1', '--window-size=692,206',
+                    f'--screenshot={out_png}', 'file:///' + out_html.replace(os.sep, '/')
+                ], check=True)
+
+            empty_im = Image.open(os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_empty.png")).convert('RGB').crop((0, 0, 692, 206))
+            full_im = Image.open(os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_full.png")).convert('RGB').crop((0, 0, 692, 206))
+            step_cards[(ep['id'], s_idx)] = (empty_im, full_im)
+
+    return prob_cards, step_cards
 
 
-def tokenize_colored_latex(latex: str):
-    macros = {
-        '\\hlT{': 'transform',
-        '\\hlR{': 'result',
-        '\\hlA{': 'applied',
-        '\\hlC{': 'cancel',
-        '\\hlM{': 'move',
-    }
-    tokens = []
-    i = 0
-    n = len(latex)
-    buf = []
-
-    def flush():
-        if buf:
-            p = prettify_latex(''.join(buf))
-            if p:
-                tokens.append((p, 'normal'))
-            buf.clear()
-
-    while i < n:
-        matched = None
-        for pref in macros:
-            if latex.startswith(pref, i):
-                matched = pref
-                break
-        if matched:
-            flush()
-            ctype = macros[matched]
-            i += len(matched)
-            depth = 1
-            inner = []
-            while i < n and depth > 0:
-                if latex[i] == '\\' and i + 1 < n:
-                    inner.append(latex[i:i + 2])
-                    i += 2
-                    continue
-                if latex[i] == '{':
-                    depth += 1
-                elif latex[i] == '}':
-                    depth -= 1
-                    if depth == 0:
-                        i += 1
-                        break
-                inner.append(latex[i])
-                i += 1
-            p_in = prettify_latex(''.join(inner))
-            if p_in:
-                tokens.append((p_in, ctype))
-        else:
-            buf.append(latex[i])
-            i += 1
-    flush()
-    return tokens
-
-
-def wrap_text(draw, text, font, max_w):
-    clean = re.sub(r'[\$*`]', '', str(text))
-    clean = prettify_latex(clean)
-    words = clean.split()
+def wrap_plain_vi(draw, text, font, max_w):
+    words = str(text).split()
     lines, cur = [], ''
     for w in words:
         test = (cur + ' ' + w).strip()
@@ -234,10 +262,6 @@ def wrap_text(draw, text, font, max_w):
     if cur:
         lines.append(cur)
     return lines
-
-
-import urllib.parse
-import urllib.request
 
 
 def google_tts_mp3_bytes(text: str) -> bytes:
@@ -272,7 +296,7 @@ async def synth_mp3(text: str, out_mp3: str, sem: asyncio.Semaphore):
                     buf.extend(msg['data'])
             return bytes(buf)
 
-        for attempt in range(2):
+        for _ in range(2):
             try:
                 data = await asyncio.wait_for(_once(), timeout=6.0)
                 if len(data) > 500:
@@ -282,7 +306,6 @@ async def synth_mp3(text: str, out_mp3: str, sem: asyncio.Semaphore):
             except Exception:
                 await asyncio.sleep(0.15)
 
-        # Instant high-clarity Vietnamese fallback if Edge WebSocket throttles
         data = await asyncio.to_thread(google_tts_mp3_bytes, text)
         if len(data) > 500:
             with open(out_mp3, 'wb') as f:
@@ -293,26 +316,24 @@ async def synth_mp3(text: str, out_mp3: str, sem: asyncio.Semaphore):
 
 def mp3_to_pcm16(mp3_path: str) -> np.ndarray:
     pcm_path = mp3_path + '.pcm'
-    subprocess.run([
-        'ffmpeg', '-y', '-loglevel', 'error',
-        '-i', mp3_path,
-        '-f', 's16le', '-acodec', 'pcm_s16le', '-ar', str(SR), '-ac', '1',
-        pcm_path
-    ], check=True)
-    arr = np.fromfile(pcm_path, dtype=np.int16)
-    return arr
+    if not os.path.exists(pcm_path) or os.path.getsize(pcm_path) < 100:
+        subprocess.run([
+            'ffmpeg', '-y', '-loglevel', 'error',
+            '-i', mp3_path,
+            '-f', 's16le', '-acodec', 'pcm_s16le', '-ar', str(SR), '-ac', '1',
+            pcm_path
+        ], check=True)
+    return np.fromfile(pcm_path, dtype=np.int16)
 
 
 def draw_visual_diagram(draw: ImageDraw.ImageDraw, mode: str, bx: int, by: int, bw: int, bh: int, t: float, step_ratio: float, wprog: float):
-    # Inner dark studio box
     draw.rounded_rectangle([bx, by, bx + bw, by + bh], radius=12, fill=(10, 17, 30), outline=(34, 52, 78), width=2)
     cx = bx + bw // 2
     cy = by + int(bh * 0.56)
 
     if mode == 'identity':
         draw.text((bx + 18, by + 14), 'MÔ HÌNH KHỬ CĂN & HIỆU HAI BÌNH PHƯƠNG (A - B)(A + B)', font=F_KICKER, fill=(56, 189, 248))
-        a = 128
-        b = 64
+        a, b = 128, 64
         gap = int(8 + 18 * step_ratio + 4 * math.sin(t * 2.0))
         ox = cx - (a + b + gap) // 2
         oy = by + 68
@@ -337,16 +358,13 @@ def draw_visual_diagram(draw: ImageDraw.ImageDraw, mode: str, bx: int, by: int, 
         pts = []
         for deg in range(0, 360, 6):
             rad = math.radians(deg)
-            ex = rx_e * math.cos(rad)
-            ey = ry_e * math.sin(rad)
+            ex, ey = rx_e * math.cos(rad), ry_e * math.sin(rad)
             px = cx + int(ex * math.cos(rot) - ey * math.sin(rot))
             py = cy - int(ex * math.sin(rot) + ey * math.cos(rot))
             pts.append((px, py))
         draw.polygon(pts, outline=(56, 189, 248), width=3)
-        v1x = cx + int((rx_e + 18) * math.cos(rot))
-        v1y = cy - int((rx_e + 18) * math.sin(rot))
-        v2x = cx + int(-(ry_e + 18) * math.sin(rot))
-        v2y = cy - int((ry_e + 18) * math.cos(rot))
+        v1x, v1y = cx + int((rx_e + 18) * math.cos(rot)), cy - int((rx_e + 18) * math.sin(rot))
+        v2x, v2y = cx + int(-(ry_e + 18) * math.sin(rot)), cy - int((ry_e + 18) * math.cos(rot))
         draw.line([(cx, cy), (v1x, v1y)], fill=(52, 211, 153), width=4)
         draw.line([(cx, cy), (v2x, v2y)], fill=(251, 191, 36), width=4)
         draw.ellipse([v1x - 6, v1y - 6, v1x + 6, v1y + 6], fill=(52, 211, 153))
@@ -366,10 +384,8 @@ def draw_visual_diagram(draw: ImageDraw.ImageDraw, mode: str, bx: int, by: int, 
                 yv = gy * 0.45
                 sl = -0.45 * yv + 0.8 * math.cos(1.8 * tv)
                 ang = math.atan(sl * 0.5)
-                px = ox + gx
-                py = cy - int(yv * 115)
-                dx = int(9 * math.cos(ang))
-                dy = int(9 * math.sin(ang))
+                px, py = ox + gx, cy - int(yv * 115)
+                dx, dy = int(9 * math.cos(ang)), int(9 * math.sin(ang))
                 draw.line([(px - dx, py + dy), (px + dx, py - dy)], fill=(71, 95, 125), width=2)
         reveal = max(0.18, min(1.0, 0.2 + 0.8 * (step_ratio * 0.8 + 0.2 * wprog)))
         curve_pts = []
@@ -382,13 +398,11 @@ def draw_visual_diagram(draw: ImageDraw.ImageDraw, mode: str, bx: int, by: int, 
             tx, ty = curve_pts[-1]
             draw.ellipse([tx - 6, ty - 6, tx + 6, ty + 6], fill=(251, 191, 36))
 
-    else:  # riemann
+    else:
         n_rects = int(6 + step_ratio * 14)
         draw.text((bx + 18, by + 14), f'DIỆN TÍCH TÍCH PHÂN & PHÂN RÃ TỪNG PHẦN (n = {n_rects})', font=F_KICKER, fill=(56, 189, 248))
-        ox = bx + 42
-        oy = by + bh - 44
-        span = bw - 82
-        sy = bh - 118
+        ox, oy = bx + 42, by + bh - 44
+        span, sy = bw - 82, bh - 118
         draw.line([(bx + 24, oy), (bx + bw - 24, oy)], fill=(71, 85, 105), width=2)
         draw.line([(ox, by + 48), (ox, by + bh - 24)], fill=(71, 85, 105), width=2)
 
@@ -403,12 +417,11 @@ def draw_visual_diagram(draw: ImageDraw.ImageDraw, mode: str, bx: int, by: int, 
             rx1 = ox + int((a + (k + 1) * du) * span) - 2
             ry0 = oy - int(fn(um) * sy)
             draw.rectangle([rx0, ry0, max(rx0 + 2, rx1), oy], fill=(16, 78, 60), outline=(52, 211, 153), width=1)
-
         cpts = [(ox + int((i / 100) * span), oy - int(fn(i / 100) * sy)) for i in range(101)]
         draw.line(cpts, fill=(251, 191, 36), width=3)
 
 
-def render_cinema_frame(ep, formula, example, step_idx: int, wprog: float, sim_t: float, total_prog: float) -> np.ndarray:
+def render_cinema_frame(ep, example, prob_im, step_cards_map, step_idx: int, wprog: float, sim_t: float, total_prog: float) -> np.ndarray:
     img = Image.fromarray(BACKDROP_RGB.copy())
     draw = ImageDraw.Draw(img)
 
@@ -423,72 +436,35 @@ def render_cinema_frame(ep, formula, example, step_idx: int, wprog: float, sim_t
     draw.text((34, 18), ep['badge'], font=F_KICKER, fill=(96, 165, 250))
     draw.text((230, 16), ep['title'], font=F_BRAND, fill=(248, 250, 252))
 
-    # Top Progress Bar
     draw.rectangle([0, 54, W, 58], fill=(30, 41, 59))
     draw.rectangle([0, 54, int(W * total_prog), 58], fill=(59, 130, 246))
 
-    # Left Animated Visual Diagram + Bottom Telemetry
-    draw_visual_diagram(draw, ep['visMode'], 24, 74, 516, 420, sim_t, step_ratio, wprog)
-
+    # Left Animated Visual Diagram + Telemetry
+    draw_visual_diagram(draw, ep['visMode'], 24, 72, 516, 422, sim_t, step_ratio, wprog)
     draw.rounded_rectangle([24, 506, 274, 558], radius=10, fill=(17, 26, 44), outline=(38, 56, 84), width=1)
     draw.text((40, 523), f"TIẾN ĐỘ: Bước {step_idx + 1} / {total_steps}", font=F_SEMI, fill=(226, 232, 240))
     draw.rounded_rectangle([288, 506, 540, 558], radius=10, fill=(17, 26, 44), outline=(38, 56, 84), width=1)
     draw.text((304, 523), "GIỌNG GIẢNG: Thầy Nam Minh", font=F_SEMI, fill=(52, 211, 153))
 
-    # Right Spotlight Column
+    # Right Column: REAL KaTeX Problem Banner + REAL KaTeX Step Spotlight Card!
     rx, ry, rw = 564, 72, 692
-    prob_str = "Đề bài: " + prettify_latex(example['problemLatex'])
-    draw.text((rx, ry), prob_str[:66], font=F_TITLE, fill=(248, 250, 252))
+    img.paste(prob_im, (rx, ry))
 
-    # Active Step Card
-    cy0 = ry + 38
-    ch0 = 192
-    draw.rounded_rectangle([rx, cy0, rx + rw, cy0 + ch0], radius=12, fill=(18, 28, 48), outline=(59, 130, 246), width=2)
-    kicker = f"BƯỚC {cur_step['stepIndex']}/{total_steps}: {str(cur_step.get('actionTag') or cur_step['title']).upper()}"
-    draw.text((rx + 18, cy0 + 14), kicker[:68], font=F_KICKER, fill=(56, 189, 248))
-
-    if step_idx > 0 and cur_step.get('transitionLabel'):
-        tr = "↳ " + prettify_latex(cur_step['transitionLabel'])
-        draw.text((rx + 18, cy0 + 38), tr[:74], font=F_SEMI, fill=(251, 191, 36))
-
-    # Color-coded Equation tokens revealed left-to-right onto cropped layer
-    eq_layer = Image.new('RGBA', (rw - 32, 54), (18, 28, 48, 0))
-    eq_draw = ImageDraw.Draw(eq_layer)
-    tokens = tokenize_colored_latex(cur_step['latex'])
-    tx = 4
-    for tk_text, tk_type in tokens:
-        tb = eq_draw.textbbox((0, 0), tk_text, font=F_MATH)
-        tw = tb[2] - tb[0]
-        pal = HL_PALETTE.get(tk_type)
-        if pal:
-            fg, bg, strike = pal
-            eq_draw.rounded_rectangle([tx - 3, 6, tx + tw + 5, 42], radius=6, fill=bg + (235,), outline=fg + (180,), width=1)
-            eq_draw.text((tx + 1, 11), tk_text, font=F_MATH, fill=fg + (255,))
-            if strike:
-                eq_draw.line([(tx - 2, 36), (tx + tw + 4, 12)], fill=(239, 68, 68, 255), width=3)
-            tx += tw + 10
-        else:
-            eq_draw.text((tx, 11), tk_text, font=F_MATH, fill=(248, 250, 252, 255))
-            tx += tw + 6
-
-    vis_w = max(2, int((rw - 32) * wprog))
-    cropped_eq = eq_layer.crop((0, 0, vis_w, 54))
-    img.paste(cropped_eq, (rx + 16, cy0 + 62), cropped_eq)
-
-    # Concise written explanation inside step card
-    exp_lines = wrap_text(draw, cur_step['explanation'], F_REG, rw - 38)
-    for li, ln in enumerate(exp_lines[:2]):
-        draw.text((rx + 18, cy0 + 126 + li * 23), ln, font=F_REG, fill=(203, 213, 225))
+    cy0 = ry + 60
+    empty_card, full_card = step_cards_map[(ep['id'], step_idx)]
+    img.paste(empty_card, (rx, cy0))
+    reveal_w = max(2, int(692 * wprog))
+    img.paste(full_card.crop((0, 0, reveal_w, 206)), (rx, cy0))
 
     # Rhythm Strip Card
-    ry_rhy = cy0 + ch0 + 12
-    draw.rounded_rectangle([rx, ry_rhy, rx + rw, ry_rhy + 82], radius=12, fill=(15, 23, 42), outline=(37, 99, 235), width=1)
-    draw.text((rx + 18, ry_rhy + 12), "CÁC NHỊP BIẾN ĐỔI TRONG ĐÁP ÁN", font=F_KICKER, fill=(56, 189, 248))
-    draw.text((rx + rw - 110, ry_rhy + 12), f"NHỊP {step_idx + 1} / {total_steps}", font=F_KICKER, fill=(148, 163, 184))
+    ry_rhy = cy0 + 216
+    draw.rounded_rectangle([rx, ry_rhy, rx + rw, ry_rhy + 76], radius=12, fill=(15, 23, 42), outline=(37, 99, 235), width=1)
+    draw.text((rx + 18, ry_rhy + 10), "CÁC NHỊP BIẾN ĐỔI TRONG ĐÁP ÁN", font=F_KICKER, fill=(56, 189, 248))
+    draw.text((rx + rw - 110, ry_rhy + 10), f"NHỊP {step_idx + 1} / {total_steps}", font=F_KICKER, fill=(148, 163, 184))
 
     for i, st in enumerate(steps):
         bx_c = rx + 18 + i * 56
-        by_c = ry_rhy + 38
+        by_c = ry_rhy + 34
         if bx_c + 48 > rx + rw - 12:
             break
         if i < step_idx:
@@ -497,30 +473,32 @@ def render_cinema_frame(ep, formula, example, step_idx: int, wprog: float, sim_t
             fill_c, out_c, txt_c = (37, 99, 235), (147, 197, 253), (255, 255, 255)
         else:
             fill_c, out_c, txt_c = (30, 41, 59), (51, 65, 85), (148, 163, 184)
-        draw.rounded_rectangle([bx_c, by_c, bx_c + 46, by_c + 32], radius=7, fill=fill_c, outline=out_c, width=2)
-        draw.text((bx_c + 13, by_c + 6), f"B{st['stepIndex']}", font=F_KICKER, fill=txt_c)
+        draw.rounded_rectangle([bx_c, by_c, bx_c + 46, by_c + 30], radius=7, fill=fill_c, outline=out_c, width=2)
+        draw.text((bx_c + 13, by_c + 5), f"B{st['stepIndex']}", font=F_KICKER, fill=txt_c)
 
-    # Checklist Card ([XONG] / [ĐANG GIẢI])
-    ry_chk = ry_rhy + 94
+    # Checklist Card
+    ry_chk = ry_rhy + 86
     draw.rounded_rectangle([rx, ry_chk, rx + rw, 558], radius=12, fill=(15, 23, 42), outline=(30, 41, 59), width=1)
-    win_start = max(0, min(step_idx - 1, max(0, total_steps - 4)))
-    for row_i, st in enumerate(steps[win_start:win_start + 4]):
+    win_start = max(0, min(step_idx - 1, max(0, total_steps - 3)))
+    for row_i, st in enumerate(steps[win_start:win_start + 3]):
         real_i = win_start + row_i
-        ly = ry_chk + 12 + row_i * 30
+        ly = ry_chk + 11 + row_i * 27
         if real_i < step_idx:
-            col = (52, 211, 153)
-            txt = f"[XONG] Bước {st['stepIndex']}: {st['title']}"
+            col, txt = (52, 211, 153), f"[XONG] Bước {st['stepIndex']}: {st['title']}"
         elif real_i == step_idx:
-            col = (96, 165, 250)
-            txt = f"[ĐANG GIẢI] Bước {st['stepIndex']}: {st['title']}"
+            col, txt = (96, 165, 250), f"[ĐANG GIẢI] Bước {st['stepIndex']}: {st['title']}"
         else:
-            col = (148, 163, 184)
-            txt = f"• Bước {st['stepIndex']}: {st['title']}"
-        draw.text((rx + 18, ly), txt[:62], font=F_SEMI, fill=col)
+            col, txt = (148, 163, 184), f"• Bước {st['stepIndex']}: {st['title']}"
+        tb_c = draw.textbbox((0, 0), txt, font=F_SEMI)
+        if tb_c[2] - tb_c[0] > rw - 36:
+            while len(txt) > 10 and (draw.textbbox((0, 0), txt + '...', font=F_SEMI)[2] > rw - 36):
+                txt = txt[:-1]
+            txt = txt.rstrip() + '...'
+        draw.text((rx + 18, ly), txt, font=F_SEMI, fill=col)
 
     # Bottom Movie Subtitle Box
     draw.rounded_rectangle([24, 574, W - 24, 698], radius=14, fill=(13, 19, 33), outline=(38, 54, 82), width=2)
-    sub_lines = wrap_text(draw, cur_step['narrationText'], F_SUB, W - 120)
+    sub_lines = wrap_plain_vi(draw, cur_step['narrationText'], F_SUB, W - 120)
     for si, sln in enumerate(sub_lines[:3]):
         tb = draw.textbbox((0, 0), sln, font=F_SUB)
         sw = tb[2] - tb[0]
@@ -534,7 +512,6 @@ async def build_all():
     manifest = []
     sem = asyncio.Semaphore(10)
 
-    # Pre-load all 4 episodes & synthesize all voice clips CONCURRENTLY!
     loaded_eps = []
     tts_tasks = []
     for ep in EPISODES:
@@ -554,9 +531,10 @@ async def build_all():
 
         loaded_eps.append((ep, formula, example, steps, intro_mp3))
 
-    print(f"Đang tổng hợp song song {len(tts_tasks)} đoạn giọng giảng Tiếng Việt...")
     await asyncio.gather(*tts_tasks)
-    print("Xong 100% âm thanh giọng giảng! Bắt đầu ghép hình HD 1280x720...")
+    print("Đang kết xuất các khung công thức Toán KaTeX thật 100% qua Headless Chrome...")
+    prob_cards, step_cards = render_katex_cards_via_chrome(loaded_eps)
+    print("Xong 100% khung KaTeX sắc nét! Bắt đầu ghép video HD 1280x720...")
 
     for ep, formula, example, steps, intro_mp3 in loaded_eps:
         print(f"=== Đang dựng {ep['badge']}: {ep['title']} ({len(steps)} bước) ===")
@@ -578,12 +556,8 @@ async def build_all():
             mp3_p = os.path.join(TMP_DIR, f"{ep['id']}_s{s_idx + 1}.mp3")
             pcm = mp3_to_pcm16(mp3_p)
             start_sec = cur_sample / SR
-            mm = int(start_sec) // 60
-            ss = int(start_sec) % 60
-            chapters_meta.append([
-                round(start_sec, 2),
-                f"{mm}:{ss:02d} — Bước {st['stepIndex']}: {st['title']}"
-            ])
+            mm, ss = int(start_sec) // 60, int(start_sec) % 60
+            chapters_meta.append([round(start_sec, 2), f"{mm}:{ss:02d} — Bước {st['stepIndex']}: {st['title']}"])
             dur_sec = (len(pcm) + pause_samples) / SR
             step_timings.append((s_idx, start_sec, dur_sec))
             master_pcm.append(pcm)
@@ -599,7 +573,6 @@ async def build_all():
             wf.setframerate(SR)
             wf.writeframes(full_pcm.tobytes())
 
-        # 2. Pipe khung hình RGB 1280x720 trực tiếp vào FFmpeg cùng master WAV!
         out_mp4_abs = os.path.join(ROOT_DIR, ep['mp4'])
         total_frames = int(math.ceil(total_sec * FPS))
 
@@ -614,12 +587,10 @@ async def build_all():
         ]
         proc = subprocess.Popen(ff_cmd, stdin=subprocess.PIPE)
 
-        # Cache keyframe states (chỉ render mới 6x/giây cho chuyển động siêu mượt & build cực nhanh!)
         last_key = None
         cached_frame = None
         for f_idx in range(total_frames):
             t_sec = f_idx / FPS
-            # Xác định đang ở bước nào
             if t_sec < intro_dur:
                 s_idx = 0
                 wprog = min(1.0, (t_sec / max(0.5, intro_dur)) * 0.6)
@@ -633,15 +604,13 @@ async def build_all():
                         wprog = min(1.0, (t_sec - st_start) / max(0.4, write_window))
                         break
 
-            # Quantize animation state to 12fps visual updates (doubled to 24fps stream) for fast encoding
             anim_tick = f_idx // 2
             key = (s_idx, round(wprog, 2), anim_tick)
             if key != last_key:
                 cached_frame = render_cinema_frame(
-                    ep, formula, example, s_idx, wprog, t_sec, f_idx / max(1, total_frames)
+                    ep, example, prob_cards[ep['id']], step_cards, s_idx, wprog, t_sec, f_idx / max(1, total_frames)
                 ).tobytes()
                 last_key = key
-
             proc.stdin.write(cached_frame)
 
         proc.stdin.close()
@@ -649,15 +618,13 @@ async def build_all():
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpeg failed on {ep['id']}")
 
-        # Lưu thêm poster PNG sắc nét từ bước 1 để khung video không bao giờ đen trước khi bấm Play!
         poster_rel = ep['mp4'].replace('.webm', '_poster.png')
         poster_abs = os.path.join(ROOT_DIR, poster_rel)
-        poster_arr = render_cinema_frame(ep, formula, example, 0, 1.0, 0.5, 0.15)
+        poster_arr = render_cinema_frame(ep, example, prob_cards[ep['id']], step_cards, len(steps) - 1, 1.0, 1.2, 0.9)
         Image.fromarray(poster_arr).save(poster_abs)
 
         sz_mb = os.path.getsize(out_mp4_abs) / (1024 * 1024)
-        mm_tot = int(total_sec) // 60
-        ss_tot = int(total_sec) % 60
+        mm_tot, ss_tot = int(total_sec) // 60, int(total_sec) % 60
         print(f"  -> XONG {ep['mp4']} ({mm_tot}:{ss_tot:02d}, {sz_mb:.2f} MB)")
 
         manifest.append({
@@ -671,7 +638,6 @@ async def build_all():
             'chapters': chapters_meta,
         })
 
-    # Ghi manifest JS để giao diện React hiển thị Trình xem Video MP4 Thực Chiến có Mốc Tua Từng Bước!
     js_out = (
         "// Tự động sinh bởi scripts/render_mp4_lectures.py\n"
         "window.MP4_SHOWCASE_LECTURES = "
@@ -680,7 +646,7 @@ async def build_all():
     )
     with open(os.path.join(ROOT_DIR, 'src', 'data', 'mp4-lectures.js'), 'w', encoding='utf-8') as f:
         f.write(js_out)
-    print("HOÀN TẤT DỰNG 4 TẬP VIDEO MP4 MINH HỌA KÈM GIỌNG GIẢNG TIẾNG VIỆT!")
+    print("HOÀN TẤT DỰNG 4 TẬP VIDEO KÈM CÔNG THỨC KATEX THẬT 100%!")
 
 
 if __name__ == '__main__':
