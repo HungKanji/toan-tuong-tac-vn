@@ -235,10 +235,39 @@
     return s;
   }
 
-  // React Components
+  // React Components (Auto-fit font-size so wide equations NEVER clip or scroll horizontally!)
   function MathBlock(props) {
     const html = renderLatexToHtml(props.latex, props.display !== false);
-    return global.React.createElement(props.inline ? 'span' : 'div', {
+    const isInline = Boolean(props.inline);
+    const boxRef = global.React.useRef(null);
+
+    global.React.useEffect(function () {
+      if (isInline || props.autoFit === false) return;
+      const el = boxRef.current;
+      if (!el) return;
+
+      function fitWidth() {
+        el.style.fontSize = '';
+        const kSpan = el.querySelector('.katex-html') || el.querySelector('.katex');
+        if (!kSpan) return;
+        const availW = el.clientWidth - 8;
+        const contentW = Math.max(kSpan.scrollWidth, Math.ceil(kSpan.getBoundingClientRect().width));
+        if (availW > 80 && contentW > availW) {
+          const ratio = Math.max(0.54, availW / contentW);
+          el.style.fontSize = (ratio * 100).toFixed(1) + '%';
+        }
+      }
+
+      fitWidth();
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(fitWidth);
+      }
+      window.addEventListener('resize', fitWidth);
+      return function () { window.removeEventListener('resize', fitWidth); };
+    }, [html, isInline, props.autoFit]);
+
+    return global.React.createElement(isInline ? 'span' : 'div', {
+      ref: isInline ? undefined : boxRef,
       className: 'math-render ' + (props.className || ''),
       style: props.style || undefined,
       dangerouslySetInnerHTML: { __html: html }

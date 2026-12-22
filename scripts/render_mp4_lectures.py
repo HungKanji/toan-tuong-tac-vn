@@ -134,27 +134,40 @@ def render_katex_cards_via_chrome(loaded_eps):
   * {{ box-sizing: border-box; }}
   html, body {{ margin:0; padding:0; width:692px; height:52px; overflow:hidden; background:#0d1424; color:#f8fafc; font-family:"Segoe UI",system-ui,sans-serif; }}
   .bar {{ width:692px; height:52px; border-radius:10px; border:1px solid #263654; background:#10192d; display:flex; align-items:center; gap:10px; padding:0 14px; overflow:hidden; }}
-  .tag {{ background:#10b981; color:#041e15; font-weight:800; font-size:11px; padding:3px 8px; border-radius:5px; white-space:nowrap; }}
-  #m {{ font-size:15.5px; white-space:nowrap; }}
+  .tag {{ background:#10b981; color:#041e15; font-weight:800; font-size:11px; padding:3px 8px; border-radius:5px; white-space:nowrap; flex-shrink:0; }}
+  .m-wrap {{ flex:1; min-width:0; overflow:hidden; display:flex; align-items:center; }}
+  #m {{ display:inline-block; width:max-content; flex-shrink:0; font-size:15.5px; white-space:nowrap; }}
   .katex-display {{ margin:0 !important; }}
 </style></head>
 <body>
-  <div class="bar"><span class="tag">ĐỀ BÀI</span><div id="m"></div></div>
+  <div class="bar"><span class="tag">ĐỀ BÀI</span><div class="m-wrap"><div id="m"></div></div></div>
   <script src="{katex_js}"></script>
   <script src="{renderer_js}"></script>
   <script>
     const d = {prob_payload};
-    const el = document.getElementById('m');
-    el.innerHTML = window.MathRenderer.renderLatexToHtml(d.problemLatex, false);
-    const w = el.scrollWidth;
-    if (w > 590) {{ el.style.transform = 'scale(' + (590 / w).toFixed(3) + ')'; el.style.transformOrigin = 'left center'; }}
+    function fitProb() {{
+      const el = document.getElementById('m');
+      el.innerHTML = window.MathRenderer.renderLatexToHtml(d.problemLatex, false);
+      let fs = 15.5;
+      while (fs > 8) {{
+        el.style.fontSize = fs + 'px';
+        const r = el.getBoundingClientRect();
+        if (r.width <= 586 && r.height <= 44) break;
+        fs -= 0.5;
+      }}
+    }}
+    if (document.fonts && document.fonts.ready) {{
+      document.fonts.ready.then(fitProb);
+    }} else {{
+      window.addEventListener('load', fitProb);
+    }}
   </script>
 </body></html>"""
         with open(prob_html, 'w', encoding='utf-8') as f:
             f.write(html_p)
         subprocess.run([
             CHROME_EXE, '--headless=new', '--disable-gpu', '--hide-scrollbars',
-            '--force-device-scale-factor=1', '--window-size=692,52',
+            '--force-device-scale-factor=1', '--window-size=692,52', '--virtual-time-budget=1200',
             f'--screenshot={prob_png}', 'file:///' + prob_html.replace(os.sep, '/')
         ], check=True)
         prob_cards[ep['id']] = Image.open(prob_png).convert('RGB').crop((0, 0, 692, 52))
@@ -178,15 +191,15 @@ def render_katex_cards_via_chrome(loaded_eps):
 <link rel="stylesheet" href="{katex_css}">
 <style>
   * {{ box-sizing: border-box; }}
-  html, body {{ margin:0; padding:0; width:692px; height:206px; overflow:hidden; background:#0d1424; color:#f8fafc; font-family:"Segoe UI",system-ui,sans-serif; }}
-  .card {{ width:692px; height:206px; border-radius:12px; background:#121c30; border:2px solid #3b82f6; padding:11px 16px; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }}
-  .kicker {{ font-size:12px; font-weight:800; color:#38bdf8; letter-spacing:0.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
-  .trans {{ font-size:12px; font-weight:700; color:#fbbf24; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+  html, body {{ margin:0; padding:0; width:692px; height:210px; overflow:hidden; background:#0d1424; color:#f8fafc; font-family:"Segoe UI",system-ui,sans-serif; }}
+  .card {{ width:692px; height:210px; border-radius:12px; background:#121c30; border:2px solid #3b82f6; padding:10px 16px; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }}
+  .kicker {{ font-size:11.5px; font-weight:800; color:#38bdf8; letter-spacing:0.3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+  .trans {{ font-size:11.5px; font-weight:700; color:#fbbf24; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
   .eq-wrap {{ flex:1; display:flex; align-items:center; justify-content:flex-start; overflow:hidden; padding:2px 0; {hide_eq_css} }}
-  #eq {{ display:inline-block; font-size:17px; }}
-  .katex-display {{ margin:0 !important; text-align:left !important; }}
-  .katex-display > .katex {{ text-align:left !important; }}
-  .exp {{ font-size:13px; color:#cbd5e1; line-height:1.42; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }}
+  #eq {{ display:inline-block; width:max-content; flex-shrink:0; font-size:17.5px; white-space:nowrap; }}
+  .katex-display {{ display:inline-block !important; width:max-content !important; margin:0 !important; overflow:visible !important; text-align:left !important; }}
+  .katex-display > .katex {{ display:inline-block !important; width:max-content !important; text-align:left !important; white-space:nowrap !important; }}
+  .exp {{ font-size:12.5px; color:#cbd5e1; line-height:19px; max-height:39px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }}
   .exp strong {{ color:#ffffff; }}
   .hl-transform {{ color:#fbbf24 !important; background:rgba(245,158,11,0.18); border-bottom:2px dashed #f59e0b; border-radius:5px; padding:1px 4px; }}
   .hl-result {{ color:#34d399 !important; background:rgba(16,185,129,0.18); border-bottom:2px solid #10b981; border-radius:5px; padding:1px 4px; }}
@@ -216,30 +229,39 @@ def render_katex_cards_via_chrome(loaded_eps):
     }}
     const eqEl = document.getElementById('eq');
     eqEl.innerHTML = window.MathRenderer.renderLatexToHtml(d.latex, true);
-    const kNode = eqEl.querySelector('.katex-html') || eqEl.querySelector('.katex') || eqEl;
-    const maxW = 640;
-    const maxH = 92;
-    const sw = Math.max(eqEl.scrollWidth, kNode.scrollWidth, Math.ceil(kNode.getBoundingClientRect().width));
-    const sh = Math.max(eqEl.scrollHeight, kNode.scrollHeight, Math.ceil(kNode.getBoundingClientRect().height));
-    let sc = 1;
-    if (sw > maxW) sc = Math.min(sc, maxW / sw);
-    if (sh > maxH) sc = Math.min(sc, maxH / sh);
-    if (sc < 0.995) {{
-      eqEl.style.zoom = sc.toFixed(3);
-    }}
     document.getElementById('ex').innerHTML = window.MathRenderer.renderMixedTextToHtml(d.explanation);
+
+    function fitStepEq() {{
+      const maxW = 644;
+      const maxH = 98;
+      let fs = 17.5;
+      while (fs >= 7.5) {{
+        eqEl.style.fontSize = fs + 'px';
+        const kSpan = eqEl.querySelector('.katex-html') || eqEl.querySelector('.katex') || eqEl;
+        const r = kSpan.getBoundingClientRect();
+        const w = Math.max(r.width, eqEl.scrollWidth, kSpan.scrollWidth);
+        const h = Math.max(r.height, eqEl.scrollHeight, kSpan.scrollHeight);
+        if (w <= maxW && h <= maxH) break;
+        fs -= 0.5;
+      }}
+    }}
+    if (document.fonts && document.fonts.ready) {{
+      document.fonts.ready.then(fitStepEq);
+    }} else {{
+      window.addEventListener('load', fitStepEq);
+    }}
   </script>
 </body></html>"""
                 with open(out_html, 'w', encoding='utf-8') as f:
                     f.write(html_s)
                 subprocess.run([
                     CHROME_EXE, '--headless=new', '--disable-gpu', '--hide-scrollbars',
-                    '--force-device-scale-factor=1', '--window-size=692,206',
+                    '--force-device-scale-factor=1', '--window-size=692,210', '--virtual-time-budget=1200',
                     f'--screenshot={out_png}', 'file:///' + out_html.replace(os.sep, '/')
                 ], check=True)
 
-            empty_im = Image.open(os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_empty.png")).convert('RGB').crop((0, 0, 692, 206))
-            full_im = Image.open(os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_full.png")).convert('RGB').crop((0, 0, 692, 206))
+            empty_im = Image.open(os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_empty.png")).convert('RGB').crop((0, 0, 692, 210))
+            full_im = Image.open(os.path.join(CARDS_DIR, f"{ep['id']}_s{s_idx}_full.png")).convert('RGB').crop((0, 0, 692, 210))
             step_cards[(ep['id'], s_idx)] = (empty_im, full_im)
 
     return prob_cards, step_cards
@@ -451,10 +473,10 @@ def render_cinema_frame(ep, example, prob_im, step_cards_map, step_idx: int, wpr
     empty_card, full_card = step_cards_map[(ep['id'], step_idx)]
     img.paste(empty_card, (rx, cy0))
     reveal_w = max(2, int(692 * wprog))
-    img.paste(full_card.crop((0, 0, reveal_w, 206)), (rx, cy0))
+    img.paste(full_card.crop((0, 0, reveal_w, 210)), (rx, cy0))
 
     # Rhythm Strip Card
-    ry_rhy = cy0 + 216
+    ry_rhy = cy0 + 218
     draw.rounded_rectangle([rx, ry_rhy, rx + rw, ry_rhy + 76], radius=12, fill=(15, 23, 42), outline=(37, 99, 235), width=1)
     draw.text((rx + 18, ry_rhy + 10), "CÁC NHỊP BIẾN ĐỔI TRONG ĐÁP ÁN", font=F_KICKER, fill=(56, 189, 248))
     draw.text((rx + rw - 110, ry_rhy + 10), f"NHỊP {step_idx + 1} / {total_steps}", font=F_KICKER, fill=(148, 163, 184))
