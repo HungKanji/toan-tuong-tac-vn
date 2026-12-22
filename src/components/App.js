@@ -57,7 +57,7 @@
       return firstFormulaId;
     });
     const [mainView, setMainView] = useState('lesson'); // 'lesson' | 'graph' | 'cheatsheet'
-    const [mp4DrawerOpen, setMp4DrawerOpen] = useState(true);
+    const [mp4DrawerOpen, setMp4DrawerOpen] = useState(false);
     const [levelFilter, setLevelFilter] = useState('all');
     const [practiceStepMode, setPracticeStepMode] = useState(false);
     const [searchOpen, setSearchOpen] = useState(false);
@@ -217,8 +217,8 @@
               setMainView('lesson');
               setMp4DrawerOpen(!mp4DrawerOpen);
             },
-            title: 'Xem 4 Tập Video MP4 Minh Họa Thực Chiến có sẵn Giọng Thầy Nam Minh giải thích từng bước'
-          }, '🔥 Video MP4 Có Giọng Giảng'),
+            title: 'Xem 4 Tập Video Thực Chiến Mẫu (đã quay sẵn kèm giọng Thầy Nam Minh)'
+          }, '🔥 4 Video Mẫu Thực Chiến'),
 
           h('nav', { className: 'view-switcher-pills' },
             h('button', {

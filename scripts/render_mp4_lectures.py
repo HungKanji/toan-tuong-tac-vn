@@ -48,7 +48,7 @@ F_MATH_SM = ImageFont.truetype(os.path.join(FONT_DIR, 'cambriab.ttf'), 15)
 EPISODES = [
     {
         'id': 'prereq',
-        'mp4': 'videos/mp4_01_nen_tang.mp4',
+        'mp4': 'videos/vid_01_nen_tang.webm',
         'badge': 'Tập 1 • Nền Tảng Gốc',
         'title': 'Nhân Lượng Liên Hợp Khử Căn Thức Từng Bước',
         'file': 'src/data/prerequisites/ch03-powers-logs.js',
@@ -58,7 +58,7 @@ EPISODES = [
     },
     {
         'id': 'tcc1',
-        'mp4': 'videos/mp4_02_toan_cao_cap_1.mp4',
+        'mp4': 'videos/vid_02_toan_cao_cap_1.webm',
         'badge': 'Tập 2 • Toán Cao Cấp 1',
         'title': 'Chéo Hóa Ma Trận & Tính Lũy Thừa Bậc Cao Aⁿ',
         'file': 'src/data/tcc1/ch07-eigen-diagonalization.js',
@@ -68,7 +68,7 @@ EPISODES = [
     },
     {
         'id': 'tcc2',
-        'mp4': 'videos/mp4_03_toan_cao_cap_2.mp4',
+        'mp4': 'videos/vid_03_toan_cao_cap_2.webm',
         'badge': 'Tập 3 • Toán Cao Cấp 2',
         'title': 'Giải Bài Toán Cauchy PTVP Cấp 2 Bằng Biến Đổi Laplace',
         'file': 'src/data/tcc2/ch07-ode-laplace.js',
@@ -78,7 +78,7 @@ EPISODES = [
     },
     {
         'id': 'calc1',
-        'mp4': 'videos/mp4_04_giai_tich_1.mp4',
+        'mp4': 'videos/vid_04_giai_tich_1.webm',
         'badge': 'Tập 4 • Giải Tích 1',
         'title': 'Tích Phân Từng Phần LIATE & Bảng Múa Cột DI',
         'file': 'src/data/calc1/ch05-indefinite-integrals.js',
@@ -607,9 +607,9 @@ async def build_all():
             'ffmpeg', '-y', '-loglevel', 'error',
             '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
             '-i', wav_path,
-            '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-b:a', '128k',
-            '-shortest', '-movflags', '+faststart',
+            '-c:v', 'libvpx', '-b:v', '1800k', '-crf', '22', '-deadline', 'realtime', '-cpu-used', '5', '-pix_fmt', 'yuv420p',
+            '-c:a', 'libopus', '-b:a', '128k',
+            '-shortest',
             out_mp4_abs
         ]
         proc = subprocess.Popen(ff_cmd, stdin=subprocess.PIPE)
@@ -649,6 +649,12 @@ async def build_all():
         if proc.returncode != 0:
             raise RuntimeError(f"FFmpeg failed on {ep['id']}")
 
+        # Lưu thêm poster PNG sắc nét từ bước 1 để khung video không bao giờ đen trước khi bấm Play!
+        poster_rel = ep['mp4'].replace('.webm', '_poster.png')
+        poster_abs = os.path.join(ROOT_DIR, poster_rel)
+        poster_arr = render_cinema_frame(ep, formula, example, 0, 1.0, 0.5, 0.15)
+        Image.fromarray(poster_arr).save(poster_abs)
+
         sz_mb = os.path.getsize(out_mp4_abs) / (1024 * 1024)
         mm_tot = int(total_sec) // 60
         ss_tot = int(total_sec) % 60
@@ -657,6 +663,7 @@ async def build_all():
         manifest.append({
             'courseId': ep['id'],
             'src': './' + ep['mp4'],
+            'poster': './' + poster_rel,
             'badge': ep['badge'],
             'title': ep['title'],
             'durationLabel': f"{mm_tot}:{ss_tot:02d}",

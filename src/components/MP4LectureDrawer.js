@@ -99,8 +99,10 @@
             ref: videoRef,
             key: ep.src,
             src: ep.src,
+            poster: ep.poster || undefined,
             controls: true,
-            preload: 'metadata',
+            playsInline: true,
+            preload: 'auto',
             className: 'mp4-html5-video',
             onTimeUpdate: function (e) {
               setCurrentTime(e.currentTarget.currentTime || 0);

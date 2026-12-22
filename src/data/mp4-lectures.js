@@ -2,7 +2,8 @@
 window.MP4_SHOWCASE_LECTURES = [
   {
     "courseId": "prereq",
-    "src": "./videos/mp4_01_nen_tang.mp4",
+    "src": "./videos/vid_01_nen_tang.webm",
+    "poster": "./videos/vid_01_nen_tang_poster.png",
     "badge": "Tập 1 • Nền Tảng Gốc",
     "title": "Nhân Lượng Liên Hợp Khử Căn Thức Từng Bước",
     "durationLabel": "1:11",
@@ -40,7 +41,8 @@ window.MP4_SHOWCASE_LECTURES = [
   },
   {
     "courseId": "tcc1",
-    "src": "./videos/mp4_02_toan_cao_cap_1.mp4",
+    "src": "./videos/vid_02_toan_cao_cap_1.webm",
+    "poster": "./videos/vid_02_toan_cao_cap_1_poster.png",
     "badge": "Tập 2 • Toán Cao Cấp 1",
     "title": "Chéo Hóa Ma Trận & Tính Lũy Thừa Bậc Cao Aⁿ",
     "durationLabel": "2:16",
@@ -82,7 +84,8 @@ window.MP4_SHOWCASE_LECTURES = [
   },
   {
     "courseId": "tcc2",
-    "src": "./videos/mp4_03_toan_cao_cap_2.mp4",
+    "src": "./videos/vid_03_toan_cao_cap_2.webm",
+    "poster": "./videos/vid_03_toan_cao_cap_2_poster.png",
     "badge": "Tập 3 • Toán Cao Cấp 2",
     "title": "Giải Bài Toán Cauchy PTVP Cấp 2 Bằng Biến Đổi Laplace",
     "durationLabel": "2:36",
@@ -120,7 +123,8 @@ window.MP4_SHOWCASE_LECTURES = [
   },
   {
     "courseId": "calc1",
-    "src": "./videos/mp4_04_giai_tich_1.mp4",
+    "src": "./videos/vid_04_giai_tich_1.webm",
+    "poster": "./videos/vid_04_giai_tich_1_poster.png",
     "badge": "Tập 4 • Giải Tích 1",
     "title": "Tích Phân Từng Phần LIATE & Bảng Múa Cột DI",
     "durationLabel": "1:42",

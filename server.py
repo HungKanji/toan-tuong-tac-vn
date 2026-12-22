@@ -116,18 +116,64 @@ def synthesize_cached_mp3(text: str, voice: str) -> bytes:
         return mp3_bytes
 
 
+import mimetypes
+import re
+mimetypes.add_type('video/webm', '.webm')
+mimetypes.add_type('video/mp4', '.mp4')
+mimetypes.add_type('font/woff2', '.woff2')
+
+
 class MathStudioHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=ROOT_DIR, **kwargs)
 
     def end_headers(self):
         self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Accept-Ranges', 'bytes')
         if self.path.endswith('.js') or self.path.endswith('.css') or self.path.endswith('.html') or self.path == '/':
             self.send_header('Cache-Control', 'no-cache, must-revalidate')
         super().end_headers()
 
+    def _serve_range_file(self, fs_path: str, range_header: str):
+        file_size = os.path.getsize(fs_path)
+        m = re.match(r'bytes=(\d*)-(\d*)', range_header)
+        if not m:
+            return False
+        start_s, end_s = m.group(1), m.group(2)
+        start = int(start_s) if start_s else 0
+        end = int(end_s) if end_s else (file_size - 1)
+        end = min(end, file_size - 1)
+        if start > end or start >= file_size:
+            self.send_response(416)
+            self.send_header('Content-Range', f'bytes */{file_size}')
+            self.end_headers()
+            return True
+
+        length = end - start + 1
+        ctype = self.guess_type(fs_path)
+        self.send_response(206)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Range', f'bytes {start}-{end}/{file_size}')
+        self.send_header('Content-Length', str(length))
+        self.end_headers()
+        with open(fs_path, 'rb') as f:
+            f.seek(start)
+            remaining = length
+            while remaining > 0:
+                chunk = f.read(min(65536, remaining))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+        return True
+
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        range_hdr = self.headers.get('Range')
+        if range_hdr and (parsed.path.endswith('.webm') or parsed.path.endswith('.mp4')):
+            fs_path = self.translate_path(parsed.path)
+            if os.path.isfile(fs_path) and self._serve_range_file(fs_path, range_hdr):
+                return
         if parsed.path == '/api/tts':
             qs = urllib.parse.parse_qs(parsed.query)
             text = (qs.get('text') or [''])[0]
