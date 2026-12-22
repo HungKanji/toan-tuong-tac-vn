@@ -216,20 +216,17 @@ def render_katex_cards_via_chrome(loaded_eps):
     }}
     const eqEl = document.getElementById('eq');
     eqEl.innerHTML = window.MathRenderer.renderLatexToHtml(d.latex, true);
-    requestAnimationFrame(function() {{
-      const inner = eqEl.querySelector('.katex') || eqEl;
-      const maxW = 648;
-      const maxH = 92;
-      const sw = Math.max(eqEl.scrollWidth, inner.scrollWidth, Math.ceil(inner.getBoundingClientRect().width));
-      const sh = Math.max(eqEl.scrollHeight, inner.scrollHeight, Math.ceil(inner.getBoundingClientRect().height));
-      let sc = 1;
-      if (sw > maxW) sc = Math.min(sc, maxW / sw);
-      if (sh > maxH) sc = Math.min(sc, maxH / sh);
-      if (sc < 0.995) {{
-        eqEl.style.transform = 'scale(' + sc.toFixed(3) + ')';
-        eqEl.style.transformOrigin = 'left center';
-      }}
-    }});
+    const kNode = eqEl.querySelector('.katex-html') || eqEl.querySelector('.katex') || eqEl;
+    const maxW = 640;
+    const maxH = 92;
+    const sw = Math.max(eqEl.scrollWidth, kNode.scrollWidth, Math.ceil(kNode.getBoundingClientRect().width));
+    const sh = Math.max(eqEl.scrollHeight, kNode.scrollHeight, Math.ceil(kNode.getBoundingClientRect().height));
+    let sc = 1;
+    if (sw > maxW) sc = Math.min(sc, maxW / sw);
+    if (sh > maxH) sc = Math.min(sc, maxH / sh);
+    if (sc < 0.995) {{
+      eqEl.style.zoom = sc.toFixed(3);
+    }}
     document.getElementById('ex').innerHTML = window.MathRenderer.renderMixedTextToHtml(d.explanation);
   </script>
 </body></html>"""
@@ -483,12 +480,13 @@ def render_cinema_frame(ep, example, prob_im, step_cards_map, step_idx: int, wpr
     for row_i, st in enumerate(steps[win_start:win_start + 3]):
         real_i = win_start + row_i
         ly = ry_chk + 11 + row_i * 27
+        clean_title = st['title'].replace('$', '').replace('^2', '²').replace('^3', '³')
         if real_i < step_idx:
-            col, txt = (52, 211, 153), f"[XONG] Bước {st['stepIndex']}: {st['title']}"
+            col, txt = (52, 211, 153), f"[XONG] Bước {st['stepIndex']}: {clean_title}"
         elif real_i == step_idx:
-            col, txt = (96, 165, 250), f"[ĐANG GIẢI] Bước {st['stepIndex']}: {st['title']}"
+            col, txt = (96, 165, 250), f"[ĐANG GIẢI] Bước {st['stepIndex']}: {clean_title}"
         else:
-            col, txt = (148, 163, 184), f"• Bước {st['stepIndex']}: {st['title']}"
+            col, txt = (148, 163, 184), f"• Bước {st['stepIndex']}: {clean_title}"
         tb_c = draw.textbbox((0, 0), txt, font=F_SEMI)
         if tb_c[2] - tb_c[0] > rw - 36:
             while len(txt) > 10 and (draw.textbbox((0, 0), txt + '...', font=F_SEMI)[2] > rw - 36):
