@@ -126,7 +126,7 @@
                 onClick: function () { seekTo(sec); }
               },
                 h('span', { className: 'mp4-play-dot' }, cIdx === activeChIdx ? '🔊' : '▶'),
-                h('span', null, label)
+                h(global.MathRenderer.MixedText, { text: label })
               );
             })
           )
